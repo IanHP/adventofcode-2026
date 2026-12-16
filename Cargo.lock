@@ -27,5 +27,9 @@ name = "day4_part1"
 version = "0.1.0"
 
 [[package]]
+name = "day4_part2"
+version = "0.1.0"
+
+[[package]]
 name = "part2"
 version = "0.1.0"
