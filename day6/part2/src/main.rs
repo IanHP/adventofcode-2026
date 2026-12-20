@@ -1,86 +1,132 @@
+
 use std::collections::VecDeque;
-use good_lp::{constraint, default_solver, variable, variables, Expression, Solution, SolverModel, Variable};
+use nalgebra::{DMatrix};
+
+
 
 fn main() {
     // read and parse input
-    let input: String = read_file(&"../test.txt".to_string());
+    let input: String = read_file(&"../input.txt".to_string());
     let (graph, max_node) = create_graph(&input);
-    // create the left side of the matrix
-    let mut a: Vec<Vec<isize>> = Vec::new();
-    a.push(vec![1,0,-1,0,0]);
-    a.push(vec![0,1,1,0,0]);
-    a.push(vec![1,0,0,-1,0]);
-    a.push(vec![0,1,0,1,0]);
-    a.push(vec![1,0,0,0,-1]);
-    a.push(vec![0,1,0,0,1]);
-    // known coordinates
-    //let node1: usize = 1; let x1= 47; let y1 = 30;
-    //let node2: usize = 2; let x2= 29; let y2 = 59;
-    //let node3: usize = 3; let x3= 56; let y3 = 35;
-    let node1: usize = 1; let x1= 11; let y1 = 20;
-    let node2: usize = 2; let x2= 10; let y2 = 22;
-    let node3: usize = 3; let x3= 12; let y3 = 20;
-    // distance from each coordinate to node of interest
-    let goal: usize = 7;
-    let dist1: isize = distance(node1, goal, &graph, max_node);
-    let dist2: isize = distance(node2, goal, &graph, max_node);
-    let dist3: isize = distance(node3, goal, &graph, max_node);
-    // create solution vector
-    let v: Vec<isize> = vec![x1, y1+dist1, x2, y2+dist2, x3, y3+dist3];
-    println!("{v:?}");
-    // solve the system. Specifically for x and y.
-    let result = solve_system(a, v, dist1, dist2, dist3);
+    // create coordinate graphs
+    let (x_loc, y_loc) = find_coords(&graph, max_node);
+    // create delta transform
+    let pos1: [isize; 2] = [47,30];
+    let pos2: [isize; 2] = [29,59];
+    let transform = create_transform(&x_loc, &y_loc, &pos1, &pos2);
+    println!("{transform:?}");
+    // find location of 2026 (or ig like 7)
+    let new_node: usize = 2026;
+    let new_pos1: DMatrix<isize> = DMatrix::from_row_slice(2, 1, &[x_loc[1], y_loc[1]]);
+    let new_pos2: DMatrix<isize> = DMatrix::from_row_slice(2, 1, &[x_loc[new_node], y_loc[new_node]]);
+    let new_delta = &new_pos2 - &new_pos1;
+    let old_delta = transform * new_delta;
+    let final_pos = DMatrix::from_row_slice(2, 1, &pos1) + old_delta;
+    println!("{final_pos:?}");
 
-    println!("{result:?}");
 }
 
-
-fn solve_system(a: Vec<Vec<isize>>, v: Vec<isize>, dist1: isize, dist2: isize, dist3: isize) -> Vec<f64> {
-    // create constraints
-    let mut vars = variables!();
-    let mut var_list: Vec<Variable> = Vec::new();
-    var_list.push(vars.add(variable()));
-    var_list.push(vars.add(variable()));
-    var_list.push(vars.add(variable().min(0).max(dist1 as f64)));
-    var_list.push(vars.add(variable().min(0).max(dist2 as f64)));
-    var_list.push(vars.add(variable().min(0).max(dist3 as f64)));
-    // set up optimization
-    let objective: Expression = Expression::from(0);
-    // create matrix
-    let mut model = vars.minimise(objective).using(default_solver);
-    for (row, rhs) in a.iter().zip(v) {
-        let lhs: Expression = row.iter().zip(&var_list).map(|(&c, &x)| c as f64 * x).sum();
-        model = model.with(constraint!(lhs == rhs as f64));
+fn create_transform(x_loc: &Vec<isize>, y_loc: &Vec<isize>, pos1: &[isize; 2], pos2: &[isize; 2]) -> DMatrix<isize> {
+    // find distance in OLD coords
+    let old_pos1: DMatrix<isize> = DMatrix::from_row_slice(2, 1, pos1);
+    let old_pos2: DMatrix<isize> = DMatrix::from_row_slice(2, 1, pos2);
+    let old_delta = &old_pos2 - &old_pos1;
+    // find distance in NEW coords
+    let new_pos1: DMatrix<isize> = DMatrix::from_row_slice(2, 1, &[x_loc[1], y_loc[1]]);
+    let new_pos2: DMatrix<isize> = DMatrix::from_row_slice(2, 1, &[x_loc[2], y_loc[2]]);
+    let new_delta = &new_pos2 - &new_pos1;
+    println!("old: {old_delta:?}\nnew: {new_delta:?}");
+    // create the transform
+    let mut transform: DMatrix<isize> = DMatrix::from_row_slice(2, 2, &[1, 0, 0, 1]);
+    transform = if old_delta[0].abs() != new_delta[0].abs() {
+        &transform * &DMatrix::from_row_slice(2, 2, &[0, 1, 1, 0])
+    } else {
+        transform
+    };
+    let new_delta = &transform * &new_delta;
+    transform = if old_delta[0] == -new_delta[0] {
+        &transform * &DMatrix::from_row_slice(2, 2, &[-1, 0, 0, 1])
+    } else {
+        transform
+    };
+    if old_delta[1] == -new_delta[1] {
+        &transform * &DMatrix::from_row_slice(2, 2, &[1, 0, 0, -1])
+    } else {
+        transform
     }
-    let solution = model.solve().unwrap();
-    var_list.iter().map(|&x| solution.value(x)).take(2).collect()
 }
 
 
-fn distance(node1: usize, node2: usize, graph: &Vec<Vec<usize>>, max_node: usize) -> isize {   
-    // setup found hashmap
-    let mut if_found: Vec<isize> = vec![-1; max_node+1];
-    if_found[node1] = 0;
-    // setup queue
-    let mut queue: VecDeque<usize> = VecDeque::new();
-    queue.push_back(node1);
-    while queue.len() > 0 {
-        let top_node: usize = queue.pop_front().unwrap();
-        let top_node_dist: isize = if_found[top_node];
-        for new_node in &graph[top_node] {
-            if if_found[*new_node] < 0 {
-                if *new_node == node2 {
-                    return top_node_dist+1;
-                }
-                if_found[*new_node] = top_node_dist+1;
-                queue.push_back(*new_node);
-            }
+fn find_coords(graph: &Vec<Vec<usize>>, max_node: usize) -> (Vec<isize>, Vec<isize>) {
+    // find any corner
+    let mut corner: usize = 0;
+    let mut x_loc: Vec<isize> = vec![-1; max_node+1];
+    let mut y_loc: Vec<isize> = vec![-1; max_node+1];
+
+    for node in 0..graph.len() {
+        if node_type(node, graph) == 2 {
+            corner = node;
+            x_loc[corner] = 0;
+            y_loc[corner] = 0;
+            break;
         }
     }
-    -1
+    // create line one
+    let mut curr_q: VecDeque<usize> = VecDeque::new();
+    curr_q.push_back(corner);
+    // keep getting next and adding them into queue until reaching end
+    while node_type(*curr_q.back().unwrap(), graph) != 2 || curr_q.len() == 1 {
+        let curr = *curr_q.back().unwrap();
+        let next = get_next_in_line(curr, graph, &x_loc);
+        curr_q.push_back(next);
+        x_loc[next] = x_loc[curr] + 1;
+        y_loc[next] = 0;
+    }
+    // go through each future layer
+    loop {
+        let mut next_q: VecDeque<usize> = VecDeque::new();
+        // complete current layer
+        while curr_q.len() > 0 {
+            let curr = curr_q.pop_front().unwrap();
+            // get one above
+            let next: usize = get_above(curr, graph, &x_loc);
+            next_q.push_back(next);
+            x_loc[next] = x_loc[curr];
+            y_loc[next] = y_loc[curr] + 1;
+        }
+        curr_q = next_q;
+        if node_type(*curr_q.front().unwrap(), graph) == 2 {
+            break;
+        }
+    }
+
+
+    (x_loc, y_loc)
 }
 
 
+fn get_above(curr: usize, graph: &Vec<Vec<usize>>, x_loc: &Vec<isize>) -> usize {
+    for next in graph[curr].clone() {
+        if x_loc[next] == -1 {
+            return next;
+        }
+    }
+    panic!("Has no valid above node");
+}
+
+fn get_next_in_line(curr: usize, graph: &Vec<Vec<usize>>, x_loc: &Vec<isize>) -> usize {
+    for next in graph[curr].clone() {
+        if node_type(next, graph) <= 3 && x_loc[next] == -1 {
+            return next;
+        }
+    }
+    panic!("Has no valid next node");
+}
+
+
+fn node_type(node: usize, graph: &Vec<Vec<usize>>) -> usize {
+    graph[node].len()
+}
 
 fn create_graph(input: &String) -> (Vec<Vec<usize>>, usize) {
     // get size
