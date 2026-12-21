@@ -84,6 +84,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "day7_part1"
+version = "0.1.0"
+
+[[package]]
+name = "day7_part2"
+version = "0.1.0"
+
+[[package]]
 name = "fnv"
 version = "1.0.7"
 source = "registry+https://github.com/rust-lang/crates.io-index"
